@@ -12,8 +12,70 @@ editor_options:
 # General Files
 ```{r}
 
+GSI_data = "C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/Projects/OASES/Stormwater/Data/"
+
 COMID_AREASQKM = read.csv('C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/Projects/Data/COMID_AREASQKM_CatWs.csv')
 
+
+```
+
+# States Spatial
+```{r}
+library(sf)
+library(USA.state.boundaries)
+library(raster)
+library(readxl)
+dir_d = "C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/Contracts/StRAP4_contracts/Stormwater/Data/GSI/"
+
+
+states_sf = st_as_sf(state_boundaries_wgs84)
+states_sf <- st_transform(states_sf, CRS("+init=epsg:26978"))
+states_conus = states_sf[states_sf$NAME !='Alaska' &
+                           states_sf$NAME !='Hawaii' &
+                           states_sf$NAME !='Puerto Rico' &
+                           states_sf$TYPE == 'Land',]
+states_boundary = st_union(states_conus)
+
+#states_boundary = st_union(states_conus)
+
+
+
+```
+
+# Catchment Points
+```{r}
+
+sp_dir = "D:/Data/Spatial/NHDPlusV2_Centroids/"
+Cat01_p = st_read(paste0(sp_dir,'NHDPlusV2_Cat01_centroid_point.shp'))
+Cat02_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat02_centroid_point.shp'))
+Cat03N_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat03N_centroid_point.shp'))
+Cat03S_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat03S_centroid_point.shp'))
+Cat03W_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat03W_centroid_point.shp'))
+Cat04_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat04_centroid_point.shp'))
+Cat05_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat05_centroid_point.shp'))
+Cat06_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat06_centroid_point.shp'))
+Cat07_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat07_centroid_point.shp'))
+Cat08_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat08_centroid_point.shp'))
+Cat09_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat09_centroid_point.shp'))
+Cat10L_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat10L_centroid_point.shp'))
+Cat10U_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat10U_centroid_point.shp'))
+Cat11_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat11_centroid_point.shp'))
+Cat12_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat12_centroid_point.shp'))
+Cat13_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat13_centroid_point.shp'))
+Cat14_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat14_centroid_point.shp'))
+Cat15_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat15_centroid_point.shp'))
+Cat16_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat16_centroid_point.shp'))
+Cat17_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat17_centroid_point.shp'))
+Cat18_p=st_read(paste0(sp_dir,'NHDPlusV2_Cat18_centroid_point.shp'))
+
+cats_p = rbind(Cat01_p,Cat02_p,Cat03N_p,Cat03S_p,Cat03W_p,
+               Cat04_p,Cat05_p,Cat06_p,Cat07_p,Cat08_p,Cat09_p,
+               Cat10L_p,Cat10U_p,Cat11_p,Cat12_p,Cat13_p,Cat14_p,
+               Cat15_p,Cat16_p,Cat17_p,Cat18_p)
+
+
+projection(cats_p)
+projection(states_conus)
 
 ```
 
@@ -91,15 +153,18 @@ summary(GSI_Freq_cat$Count_GSI)
 # Fix issue where DA_pct
 
 # Truncate Drainage Area precent to <=100
-
 GSI_DA_cat$DA_pct = ifelse(GSI_DA_cat$DA_pct >100,100,GSI_DA_cat$DA_pct)
 
 summary(GSI_DA_cat$DA_pct)
 
 
 # Merge DA and Freq dataframes
-GSI_DA_num_cat = merge(GSI_DA_cat[,c('COMID','DA_pct')],
+GSI_DA_num_cat = merge(GSI_DA_cat[,c('COMID','DA_tot_area_sqft','DA_pct')],
                GSI_Freq_cat[,c('COMID','Count_GSI')],by='COMID',all.x=T,all.y=T)
+
+
+# Merge on Catchment Area
+GSI_DA_num_cat = merge(GSI_DA_num_cat,COMID_AREASQKM[,c('COMID','CatAreaSqKm')],by='COMID',all.x=T)
 
 
 # If DA and Count are both NA, assign zero to DA
@@ -109,6 +174,11 @@ GSI_DA_num_cat$DA_pct = ifelse(is.na(GSI_DA_num_cat$DA_pct) & is.na(GSI_DA_num_c
 summary(GSI_DA_num_cat$DA_pct)
 GSI_DA_num_cat$DA_pct = ifelse(is.na(GSI_DA_num_cat$DA_pct) & GSI_DA_num_cat$Count_GSI > 0,0.01,GSI_DA_num_cat$DA_pct)
 
+# if GSI area is NA, multiply catchment area by percentage value
+GSI_DA_num_cat$DA_tot_area_sqft = 
+  ifelse(is.na(GSI_DA_num_cat$DA_tot_area_sqft),
+         GSI_DA_num_cat$CatAreaSqKm * GSI_DA_num_cat$DA_pct/100,
+         GSI_DA_num_cat$DA_tot_area_sqft)
 
 
 
@@ -119,12 +189,6 @@ GSI_DA_num_cat$DA_pct = ifelse(is.na(GSI_DA_num_cat$DA_pct) & GSI_DA_num_cat$Cou
 library(dplyr)
 library(mapview)
 library(ggplot2)
-
-# Catchment Area File
-
-
-
-
 
 
 gsi_MontCo = st_read(paste0(deliv_dir,"Standardized_Shapefiles/GSI_TYPES_STANDARDIZED_MontgomeryCounty_MD.shp"))
@@ -219,6 +283,25 @@ mapview(gsi_over50_clean,color = 'red') # col.regions='blue'
 
 ```
 
+# GSI Catchment
+```{r}
+
+# Merge GSI data (DA and Count)
+GSI_CAT = merge(GSI_DA_cat[,c('COMID','DA_tot_area_sqft','DA_pct')],
+               GSI_Freq_cat[,c('COMID','Count_GSI')],by='COMID',all.x=T,all.y=T)
+
+
+
+# If DA and Count are both NA, assign zero to DA
+GSI_CAT$DA_pct = ifelse(is.na(GSI_CAT$DA_pct) & is.na(GSI_CAT$Count_GSI),0,GSI_CAT$DA_pct)
+
+# IF DA is NA and count has a value, assign 0.01% to DA (first quartile value)
+summary(GSI_CAT$DA_pct)
+GSI_CAT$DA_pct = ifelse(is.na(GSI_CAT$DA_pct) & GSI_CAT$Count_GSI > 0,0.01,GSI_CAT$DA_pct)
+
+
+
+```
 
 
 
@@ -234,14 +317,21 @@ up1 = read.csv(paste0(up_dir,'WaterQuality_UniqueSites_COMID_Zillow_upstream.csv
 up1 = up1[up1$COMID !=0,]
 
 # Get just unique downstream COMIDs
-up2 = unique(up1[,c('COMID','Upstream_COMIDs')])
+up_wq = unique(up1[,c('COMID','Upstream_COMIDs')])
+
+up_wq <- up_wq[order(up_wq$COMID), ]
+
+# merge on Catchment Area
+#up3 = merge(up2,COMID_AREASQKM,by='COMID',all.x=T)
+
 
 # Merge on DA
-up3 = merge(up2,GSI_DA_num_cat,by='COMID',all.x=T)
-
-# If DA is NA, convert to zero 
-up3$DA_pct = ifelse(is.na(up3$DA_pct),0,up3$DA_pct)
-up3$Count_GSI = ifelse(is.na(up3$Count_GSI),0,up3$Count_GSI)
+# up3 = merge(up2,subset(GSI_DA_num_cat,select=-c(CatAreaSqKm)),by='COMID',all.x=T)
+# 
+# # If DA is NA, convert to zero 
+# up3$DA_pct = ifelse(is.na(up3$DA_pct),0,up3$DA_pct)
+# up3$Count_GSI = ifelse(is.na(up3$Count_GSI),0,up3$Count_GSI)
+# up3$DA_tot_area_sqft = ifelse(is.na(up3$DA_tot_area_sqft),0,up3$DA_tot_area_sqft)
 
 
 
@@ -250,33 +340,54 @@ up3$Count_GSI = ifelse(is.na(up3$Count_GSI),0,up3$Count_GSI)
 # Upstream WQ (or upstream GSI or StreamCat/NLCD data)
 ```{r}
 
-#NO3_cat = NO3_yr %>% group_by(COMID,Year) %>% summarize(Mean = mean(Mean))
 
-test = NO3_yr_cat_p
-test$Upstream_area_sum = NA
-test$Upstream_area_avg = NA
+WQ_upstream = data.frame(COMID = up3$COMID,
+                  Upstream_area_sqkm = NA,
+                  Upstream_GSI_count = NA,
+                  Upstream_GSI_area_sqft = NA)
+                  
 
 start_time = Sys.time()
-#for (i in 1:nrow(NO3_yr_cat_p)){
-for (i in 1:10){
-  print(paste0(i," of ",nrow(up3)))
-  #id = up3$COMID[i]
-  id_ups = up3$Upstream_COMIDs[i]
-  #id_ups = up3[up3$COMID== up3$COMID[i],]$Upstream_COMIDs
-  #test = up2[1,]$Upstream_COMIDs
+for (i in 1:nrow(up_wq)){
+#for (i in 1:10){
+  print(paste0(i," of ",nrow(up_wq)))
+  down_id = up_wq$COMID[i]
+  id_ups = up_wq$Upstream_COMIDs[i]
+
 
   id_ups2 = as.vector(gsub("\\[|\\]", "", id_ups)) # remove brackets
   comids <- trimws(unlist(strsplit(id_ups2, ","))) # get workable list of IDs
   temp_df = data.frame(COMID=comids)   # Create Dataframe
-  temp_df2 = merge(temp_df,COMID_AREASQKM,by='COMID',all.x=T)   # Merge on Data
-  
+  temp_df2 = merge(temp_df,subset(COMID_AREASQKM,select=-c(WsAreaSqKm)),by='COMID',all.x=T)   # Merge on cat area
+  temp_df2 = merge(temp_df2,subset(GSI_DA_num_cat,select=-c(CatAreaSqKm)),by='COMID',all.x=T)   # Merge on DA data
+ 
+  # If DA is NA, convert to zero 
+  temp_df2[is.na(temp_df2)] <- 0
+
   # Get total upstream and average upstream area (for code framework)
-  test$Upstream_area_sum[i] = sum(temp_df2$CatAreaSqKm,na.rm=T)
-  test$Upstream_area_avg[i] = mean(temp_df2$CatAreaSqKm,na.rm=T) 
+  WQ_upstream$Upstream_area_sqkm[WQ_upstream$COMID==down_id] = sum(temp_df2$CatAreaSqKm,na.rm=T)
+  WQ_upstream$Upstream_GSI_count[WQ_upstream$COMID==down_id] = sum(temp_df2$Count_GSI,na.rm=T) 
+  WQ_upstream$Upstream_GSI_area_sqft[WQ_upstream$COMID==down_id] = sum(temp_df2$DA_tot_area_sqft,na.rm=T) 
 
 }
 end_time = Sys.time(); end_time-start_time
 # Time difference of 32.52682 secs, 10 rows
+# Time difference of 1.880192 hours, 3528 rows
+
+
+# Calculate Upstream DA pct
+WQ_upstream$Upstream_GSI_DA_pct = 100*WQ_upstream$Upstream_GSI_area_sqft * (9.2903*10^-8) / WQ_upstream$Upstream_area_sqkm
+summary(WQ_upstream$Upstream_GSI_DA_pct)
+
+
+# Truncate Drainage Area precent to <=100
+WQ_upstream$Upstream_GSI_DA_pct = ifelse(WQ_upstream$Upstream_GSI_DA_pct >100,100,WQ_upstream$Upstream_GSI_DA_pct)
+summary(WQ_upstream$Upstream_GSI_DA_pct)
+
+# If DA is NA, convert to zero 
+WQ_upstream$Upstream_GSI_DA_pct[is.na(WQ_upstream$Upstream_GSI_DA_pct)] <- 0
+
+write.csv(WQ_upstream, file = paste0(GSI_data,"upstream_WQ_GSI_sums.csv"), row.names=F)
 
 
 ```
@@ -519,10 +630,10 @@ uv_site1 <- read.csv(paste0(dir_hyd3,"uv/01465880_uv.csv"))
 
 ```
 
-# Multi-Site COMID
+# Daily Multi-Site COMID
 * Average Annual
 ```{r}
-
+library(dplyr)
 YYYY = 2015
 
 library(lubridate)
@@ -536,7 +647,7 @@ file_list <- list.files(pattern = "\\.csv$", full.names = TRUE)
 daily_list_cat1 <- lapply(file_list, read.csv)
 
 # Update Q name based on file name
-COMIDs_multiQ <- gsub("\\D", "", file_list) # extract just numeric values
+COMIDs <- gsub("\\D", "", file_list) # extract just numeric values
 name_IDs = paste0(COMIDs,"_cfs")
 COMIDs_multiQ = data.frame(COMID = COMIDs)
 
@@ -591,7 +702,7 @@ Q_avg_m2 = Q_avg_m2[Q_avg_m2$Row_ID != 'YEAR',]
 
 ```
 
-# Single-Site COMID
+# Daily Single-Site COMID
 * Average Annual
 * Had to manipulate the following file which had data from two gages in two diff columns, so manual merged into one column: 
 ***"14786195_summary.csv", 15903601_summary.csv" 
@@ -1016,7 +1127,7 @@ for(k in 1:length(flash_list)){
 minyears = 5
 
 # Merge GSI data (DA and Count)
-GSI_flash = merge(GSI_DA_cat[,c('COMID','DA_pct2')],
+GSI_flash = merge(GSI_DA_cat[,c('COMID','DA_pct')],
                GSI_Freq_cat[,c('COMID','Count_GSI')],by='COMID',all.x=T,all.y=T)
 
 # Merge on Flash data
@@ -1024,11 +1135,11 @@ GSI_flash = merge(GSI_flash,flash_avg,by='COMID',all.x=T,all.y=T)
 
 
 # If DA and Count are both NA, assign zero to DA
-GSI_flash$DA_pct2 = ifelse(is.na(GSI_flash$DA_pct2) & is.na(GSI_flash$Count_GSI),0,GSI_flash$DA_pct2)
+GSI_flash$DA_pct = ifelse(is.na(GSI_flash$DA_pct) & is.na(GSI_flash$Count_GSI),0,GSI_flash$DA_pct)
 
 # IF DA is NA and count has a value, assign 0.01% to DA (first quartile value)
-summary(GSI_flash$DA_pct2)
-GSI_flash$DA_pct2 = ifelse(is.na(GSI_flash$DA_pct2) & GSI_flash$Count_GSI > 0,0.01,GSI_flash$DA_pct2)
+summary(GSI_flash$DA_pct)
+GSI_flash$DA_pct = ifelse(is.na(GSI_flash$DA_pct) & GSI_flash$Count_GSI > 0,0.01,GSI_flash$DA_pct)
 
 
 
@@ -1063,9 +1174,9 @@ nrow(GSI_flash_)
 # Regression Plots
 ```{r}
 
-#plot(GSI_flash$Flash_Index ~ GSI_flash$DA_pct2)
+#plot(GSI_flash$Flash_Index ~ GSI_flash$DA_pct)
 
-plot(GSI_flash_$Flash_Index ~ GSI_flash_$DA_pct2)
+plot(GSI_flash_$Flash_Index ~ GSI_flash_$DA_pct)
 
 
 
@@ -1077,7 +1188,7 @@ plot(GSI_flash_$Flash_Index ~ GSI_flash_$DA_pct2)
 
 GSI_Thresh = 20
 
-GSI_flash_$GSI_yn = ifelse(GSI_flash_$DA_pct2 > GSI_Thresh,"Yes","No")
+GSI_flash_$GSI_yn = ifelse(GSI_flash_$DA_pct > GSI_Thresh,"Yes","No")
 
 
 GSI_flash2 = GSI_flash_ %>% group_by(GSI_yn) %>% 
@@ -1146,11 +1257,11 @@ GSI_WQ_Q$TSS_kg_d = GSI_WQ_Q$Mean_TSS * GSI_WQ_Q$mean_daily_cfs *28.3168 * 86400
 GSI_WQ_Q$sal_kg_d = GSI_WQ_Q$Mean_sal * GSI_WQ_Q$mean_daily_cfs *28.3168 * 86400 / 10^3# liters/cf and sec/day, g to kg
 
 
-plot(GSI_WQ_Q$TN_kg_d~GSI_WQ_Q$DA_pct2)
+plot(GSI_WQ_Q$TN_kg_d~GSI_WQ_Q$DA_pct)
 
 
 
-GSI_WQ_Q$GSI_yn = ifelse(GSI_WQ_Q$DA_pct2 > GSI_Thresh,"Yes","No")
+GSI_WQ_Q$GSI_yn = ifelse(GSI_WQ_Q$DA_pct > GSI_Thresh,"Yes","No")
 
 # remove outliers
 GSI_WQ_Q. = GSI_WQ_Q[GSI_WQ_Q$COMID != 4512772 & GSI_WQ_Q$COMID != 23815040,]
@@ -1273,7 +1384,7 @@ grid.arrange(p1,p2,nrow=1,ncol=2)
 # Scatter Plots
 ```{r}
 
-plot(log(GSI_WQ_Q$NO3_kg_d) ~ GSI_WQ_Q$DA_pct2)
+plot(log(GSI_WQ_Q$NO3_kg_d) ~ GSI_WQ_Q$DA_pct)
 
 ```
 
@@ -1445,6 +1556,7 @@ startDate <- "" #Gets earliest date
 # Gather sample data:
 parameter_cd<-"00618" # NO3
 
+
 #()()()()()()()()()()()()()()()()()()()()()()()()()()()()
 # CHEMISTRY DATA
 endDate <- "2008-12-31" # for USGS 
@@ -1596,16 +1708,38 @@ length(unique(wq_Q$COMID))
 ```
 
 
+#--
+
+# Prep
+```{r}
+
+library(dataRetrieval)
+# siteNumber <- "0158397967" #Minebank Run
+# parameter_cd<-"00618" # NO3
+# INFO<- readNWISInfo(siteNumber,parameter_cd)
+# #INFO<- read_waterdata_monitoring_location(siteNumber,parameter_cd)
+# 
+# write.csv(INFO, file = paste0(GSI_data,"WRTDS_INFO_Minebank.csv"), row.names=F)
+
+INFO = read.csv(paste0(GSI_data,"WRTDS_INFO_Minebank.csv"))
+
+
+```
+
 
 # WRTDS Loop
 * EGRET package automatically converts discharge to m3/s before running the code
 * X_00060_00003 are in units of cfs, so need to convert
 * issues with i=125 (COMID = 12162694), due to negative values for discharge (USGS 04087170 MILWAUKEE RIVER AT MOUTH AT MILWAUKEE, WI), used linear interpolation to replace those values
 * stopped at i = 428
+* Issue with COMID = 4782187 (i = 4782187)
 ```{r}
 
+library(dataRetrieval)
+library(EGRET)
 library(foreach)
 library(doParallel)
+library(zoo)
 # Close all existing connections
 closeAllConnections()
 
@@ -1640,7 +1774,7 @@ dv_list_cat = c(dv_list_cat1,dv_list_cat2)
 #dv_list_cat = dv_list_cat[1:27]
 # Testing code for finding WQ site with no USGS gage data
 # comid_list = c()
-# extract COMID list
+# #extract COMID list
 # for(i in 1:length(dv_list_cat)){
 #   temp = dv_list_cat[[i]]
 #   comid_list[i] = temp$COMID[1]
@@ -1839,32 +1973,32 @@ gc()
 ```{r}
 
 
-flux_list2 = list()
-
-for(fl in 1:length(flux_list)){
-  print(paste0(fl," of ",length(flux_list)))
-  temp = flux_list[[fl]]
-  flux_dy = temp$Daily
-
-  if(is.null(flux_dy$COMID[1])){
-    next
-    }
-
-  flux_dy$DATE = as_datetime(flux_dy$Date)
-  flux_dy$YEAR = year(flux_dy$DATE)
-  
-  mean_conc = mean(flux_dy$ConcDay,na.rm=T)
-  sd_conc = sd(flux_dy$ConcDay,na.rm=T)
-  med_conc = median(flux_dy$ConcDay,na.rm=T)
-  q1 = as.numeric(quantile(flux_dy$ConcDay,0.25,na.rm=T))
-  q3 = as.numeric(quantile(flux_dy$ConcDay,0.75,na.rm=T))
-  iqr = q3-q1
-  
-  
-  # outlier removal
-  flux_list2[[fl]] = flux_dy[flux_dy$ConcDay >= q1-1.5*iqr & flux_dy$ConcDay <= q3+1.5*iqr, ]
-  
-}
+# flux_list2 = list()
+# 
+# for(fl in 1:length(flux_list)){
+#   print(paste0(fl," of ",length(flux_list)))
+#   temp = flux_list[[fl]]
+#   flux_dy = temp$Daily
+# 
+#   if(is.null(flux_dy$COMID[1])){
+#     next
+#     }
+# 
+#   flux_dy$DATE = as_datetime(flux_dy$Date)
+#   flux_dy$YEAR = year(flux_dy$DATE)
+#   
+#   mean_conc = mean(flux_dy$ConcDay,na.rm=T)
+#   sd_conc = sd(flux_dy$ConcDay,na.rm=T)
+#   med_conc = median(flux_dy$ConcDay,na.rm=T)
+#   q1 = as.numeric(quantile(flux_dy$ConcDay,0.25,na.rm=T))
+#   q3 = as.numeric(quantile(flux_dy$ConcDay,0.75,na.rm=T))
+#   iqr = q3-q1
+#   
+#   
+#   # outlier removal
+#   flux_list2[[fl]] = flux_dy[flux_dy$ConcDay >= q1-1.5*iqr & flux_dy$ConcDay <= q3+1.5*iqr, ]
+#   
+# }
 
 ```
 
@@ -1946,11 +2080,14 @@ for(fl in 1:length(flux_yr_list)){
 
 flux_COMID = na.omit(flux_COMID)
 
+
+
+
 ```
 
 # Map WRTDS locations
 ```{r}
-
+library(ggplot2)
 # WRTDS Locations
 flux_COMID2 = merge(flux_COMID,cats_p,by='COMID')
 flux_COMID2 = st_as_sf(flux_COMID2)
@@ -2066,89 +2203,182 @@ mean(plotdata$FNFlux)
 
 #**
 
-# WRTDS Box Plots
+# Import Upstream GSI
+```{r}
 
-# Merge WQ & HYdro
+WQ_upstream = read.csv(paste0(GSI_data,"upstream_WQ_GSI_sums.csv"))
+
+# Fix issue (forgot to include downstream COMID in the calculation)
+
+WQ_upstream2 = merge(WQ_upstream,GSI_CAT,by='COMID',all.x=T)
+
+# If DA is NA, convert to zero 
+WQ_upstream2[is.na(WQ_upstream2)] <- 0
+
+# Add on catchment area
+#WQ_upstream2 = merge(WQ_upstream2,COMID_AREASQKM[,c('COMID','CatAreaSqKm')],by='COMID')
+ 
+# Calculate total DA 
+WQ_upstream2$Upstream_GSI_area_sqft2 = WQ_upstream2$Upstream_GSI_area_sqft + WQ_upstream2$DA_tot_area_sqft
+
+# Calculate Upstream DA pct
+WQ_upstream2$Upstream_GSI_DA_pct = 100*WQ_upstream2$Upstream_GSI_area_sqft2 * (9.2903*10^-8) / WQ_upstream2$Upstream_area_sqkm
+summary(WQ_upstream2$Upstream_GSI_DA_pct)
+
+# Truncate Drainage Area precent to <=100
+WQ_upstream2$Upstream_GSI_DA_pct = ifelse(WQ_upstream2$Upstream_GSI_DA_pct >100,100,WQ_upstream2$Upstream_GSI_DA_pct)
+summary(WQ_upstream2$Upstream_GSI_DA_pct)
+
+# If DA is NA, convert to zero 
+WQ_upstream2$Upstream_GSI_DA_pct[is.na(WQ_upstream2$Upstream_GSI_DA_pct)] <- 0
+
+
+# Total Count
+WQ_upstream2$Upstream_GSI_count = WQ_upstream2$Upstream_GSI_count + WQ_upstream2$Count_GSI
+
+
+length(unique(GSI_CAT$COMID))
+length(unique(WQ_upstream$COMID))
+length(unique(WQ_upstream2$COMID))
+
+
+
+```
+
+
+# Merge WQ & WRTDS
 * Salinity units are ppt = 1 g of salt/L 
 ```{r}
 library(splines)
 
+
 # Merge Single and Multi-site data
 Q_avg_all = rbind(Q_avg_s2,Q_avg_m2)
 
-GSI_WRTDS = merge(GSI_WQ[,c('COMID','Count_GSI','DA_pct2')],flux_COMID,by='COMID')
+GSI_WRTDS = merge(GSI_CAT[,c('COMID','Count_GSI','DA_pct')],
+                  WQ_upstream2[,c('COMID','Upstream_GSI_count','Upstream_GSI_DA_pct')],by='COMID')
+GSI_WRTDS = merge(GSI_WRTDS,flux_COMID,by='COMID',all.y=T)
+
+summary(GSI_WRTDS$FNFlux)
+
+# remove outlier
+GSI_WRTDS= GSI_WRTDS[GSI_WRTDS$FNFlux <= 10000,]
+GSI_WRTDS= GSI_WRTDS[GSI_WRTDS$FNConc <= 10000,]
+
+# Convert GSI info to zero if no info for WRTDS sites
+GSI_WRTDS[is.na(GSI_WRTDS)] <- 0
 
 
+```
 
-plot(GSI_WRTDS$FNFlux~GSI_WRTDS$DA_pct2)
+# Scatter Plots - DA
+```{r}
+
+plot(GSI_WRTDS$FNFlux~GSI_WRTDS$DA_pct)
+plot(GSI_WRTDS$FNFlux~GSI_WRTDS$Upstream_GSI_DA_pct)
 
 
 # Using Natural Splines with 3 degrees of freedom
-ggplot(GSI_WRTDS, aes(x = DA_pct2, y = FNFlux)) +
+ggplot(GSI_WRTDS, aes(x = DA_pct, y = FNFlux)) +
   geom_point() +
   geom_smooth(method = "lm", formula = y ~ ns(x, df = 3), color = "red")
 
-# Using B-Splines with 3 degrees of freedom
-ggplot(GSI_WRTDS, aes(x = DA_pct2, y = FNFlux)) +
-  geom_point() +
-  geom_smooth(method = "lm", formula = y ~ bs(x, df = 3), color = "blue")
-
-
-ggplot(GSI_WRTDS, aes(x = DA_pct2, y = FNFlux)) +
-  geom_point() +
-  geom_smooth(method = "loess", se = TRUE, color = "blue")
-
-
-# Fits a quadratic (degree = 2) curve: y ~ beta0 + beta1*x + beta2*x^2
-ggplot(GSI_WRTDS, aes(x = DA_pct2, y = FNFlux)) +
-  geom_point() +
-  geom_smooth(method = "lm", formula = y ~ poly(x, 2), color = "red")
-
-# Fits a logarithmic curve
-ggplot(GSI_WRTDS, aes(x = DA_pct2, y = FNFlux)) +
-  geom_point() +
-  geom_smooth(method = "lm", formula = y ~ log(x), color = "green")
-
-
 # 4. Custom Non-Linear Regression (NLS)
-ggplot(GSI_WRTDS, aes(x = DA_pct2, y = FNFlux)) +
+ggplot(GSI_WRTDS, aes(x = DA_pct, y = FNFlux)) +
   geom_point() +
   geom_smooth(
     method = "nls", 
     formula = y ~ a * exp(b * x), 
     method.args = list(start = list(a = 1, b = .1)), 
     se = FALSE, 
-    color = "purple"
+    color = "red"
   )
 
-ggplot(GSI_WRTDS, aes(x = DA_pct2, y = FNFlux)) +
-  geom_point() +
-  geom_smooth(
-    method = "glm", 
-    method.args = list(family = gaussian(link = "log")), 
-    formula = y ~ x, 
-    se = TRUE
-  )
+# Using B-Splines with 3 degrees of freedom
+# ggplot(GSI_WRTDS, aes(x = DA_pct, y = FNFlux)) +
+#   geom_point() +
+#   geom_smooth(method = "lm", formula = y ~ bs(x, df = 3), color = "blue")
 
-ggplot(GSI_WRTDS, aes(x = DA_pct2, y = FNFlux)) +
-  geom_point() +
-  geom_smooth(
-    method = "nls",
-    formula = y ~ a * exp(-b * x),
-    method.args = list(start = list(a = .05, b = 0.1)), # Replace with realistic guesses
-    se = FALSE,
-    color = "blue"
-  )
+
+# ggplot(GSI_WRTDS, aes(x = DA_pct, y = FNFlux)) +
+#   geom_point() +
+#   geom_smooth(method = "loess", se = TRUE, color = "blue")
+
+
+# Fits a quadratic (degree = 2) curve: y ~ beta0 + beta1*x + beta2*x^2
+# ggplot(GSI_WRTDS, aes(x = DA_pct, y = FNFlux)) +
+#   geom_point() +
+#   geom_smooth(method = "lm", formula = y ~ poly(x, 2), color = "red")
+
+# Fits a logarithmic curve
+# ggplot(GSI_WRTDS, aes(x = DA_pct, y = FNFlux)) +
+#   geom_point() +
+#   geom_smooth(method = "lm", formula = y ~ log(x), color = "green")
+
+
+
+
+# ggplot(GSI_WRTDS, aes(x = DA_pct, y = FNFlux)) +
+#   geom_point() +
+#   geom_smooth(
+#     method = "glm", 
+#     method.args = list(family = gaussian(link = "log")), 
+#     formula = y ~ x, 
+#     se = TRUE
+#   )
+
+# ggplot(GSI_WRTDS, aes(x = DA_pct, y = FNFlux)) +
+#   geom_point() +
+#   geom_smooth(
+#     method = "nls",
+#     formula = y ~ a * exp(-b * x),
+#     method.args = list(start = list(a = .05, b = 0.1)), # Replace with realistic guesses
+#     se = FALSE,
+#     color = "blue"
+#   )
+
+
 
 ```
 
-# Box Plots (nutrients)
+# Scatter Plots - Count
 ```{r}
 
+plot(GSI_WRTDS$FNFlux~GSI_WRTDS$Count_GSI)
+plot(GSI_WRTDS$FNFlux~GSI_WRTDS$Upstream_GSI_count)
 
+
+# Using Natural Splines with 3 degrees of freedom
+ggplot(GSI_WRTDS, aes(x = Count_GSI, y = FNFlux)) +
+  geom_point() +
+  geom_smooth(method = "lm", formula = y ~ ns(x, df = 3), color = "red")
+
+# 4. Custom Non-Linear Regression (NLS)
+ggplot(GSI_WRTDS, aes(x = Count_GSI, y = FNFlux)) +
+  geom_point() +
+  geom_smooth(
+    method = "nls", 
+    formula = y ~ a * exp(b * x), 
+    method.args = list(start = list(a = 1, b = .1)), 
+    se = FALSE, 
+    color = "red"
+  )
+
+
+
+
+
+```
+
+
+# Box Plots (DA)
+```{r}
+
+library(gridExtra)
 GSI_Thresh  = 10
 
-GSI_WRTDS$GSI_yn = ifelse(GSI_WRTDS$DA_pct2 > GSI_Thresh,"Yes","No")
+#GSI_WRTDS$GSI_yn = ifelse(GSI_WRTDS$DA_pct > GSI_Thresh,"Yes","No")
+GSI_WRTDS$GSI_yn = ifelse(GSI_WRTDS$Upstream_GSI_DA_pct > GSI_Thresh,"Yes","No")
 
 
 GSI_WRTDS2 = GSI_WRTDS %>% group_by(GSI_yn) %>% 
@@ -2199,6 +2429,66 @@ grid.arrange(p1,p2,p3,p4,nrow=2,ncol=2)
 #grid.arrange(p5,p9,p7,p8,nrow=2,ncol=2)
 
 ```
+
+# Box Plots (Count)
+```{r}
+
+library(gridExtra)
+Count_Thresh  = 50
+
+GSI_WRTDS$GSI_yn = ifelse(GSI_WRTDS$Count_GSI > Count_Thresh,"Yes","No")
+GSI_WRTDS$GSI_yn = ifelse(GSI_WRTDS$Upstream_GSI_count > Count_Thresh,"Yes","No")
+
+
+GSI_WRTDS2 = GSI_WRTDS %>% group_by(GSI_yn) %>% 
+  summarize(n = n()
+            ,ConcYr_ = mean(ConcYr,na.rm=T),sd_ConcYr = sd(ConcYr,na.rm=T),se_ConcYr = sd_ConcYr/sqrt(n)
+            ,FluxYr_ = mean(FluxYr,na.rm=T),sd_FluxYr = sd(FluxYr,na.rm=T),se_FluxYr = sd_FluxYr/sqrt(n)
+            ,FNConc_ = mean(FNConc,na.rm=T),sd_FNConc = sd(FNConc,na.rm=T),se_FNConc = sd_FNConc/sqrt(n)
+            ,FNFlux_ = mean(FNFlux,na.rm=T),sd_FNFlux = sd(FNFlux,na.rm=T),se_FNFlux = sd_FNFlux/sqrt(n)
+
+            #,EC_kg_day = mean(EC_kg_d,na.rm=T),sd_EC = sd(EC_kg_d,na.rm=T),se_EC = sd_EC/sqrt(n)
+           
+            )
+
+# Limits for error bar
+
+lim_ConcYr <- aes(ymax = GSI_WRTDS2$ConcYr_ + GSI_WRTDS2$se_ConcYr, ymin=GSI_WRTDS2$ConcYr_- GSI_WRTDS2$se_ConcYr)
+lim_FluxYr <- aes(ymax = GSI_WRTDS2$FluxYr_ + GSI_WRTDS2$se_FluxYr, ymin=GSI_WRTDS2$FluxYr_- GSI_WRTDS2$se_FluxYr)
+lim_FNConc <- aes(ymax = GSI_WRTDS2$FNConc_ + GSI_WRTDS2$se_FNConc, ymin=GSI_WRTDS2$FNConc_- GSI_WRTDS2$se_FNConc)
+lim_FNFlux <- aes(ymax = GSI_WRTDS2$FNFlux_ + GSI_WRTDS2$se_FNFlux, ymin=GSI_WRTDS2$FNFlux_- GSI_WRTDS2$se_FNFlux)
+
+
+# Function for Plotting
+create_bar_plot3 <- function(data, x_var, y_var, LIMITS, TITLE) {
+  ggplot(data=data, aes(x={{ x_var }},y={{ y_var }}))+
+    geom_bar(stat="identity",col="black")+
+    ggtitle(TITLE)+
+    labs(x=paste0("GSI# >",Count_Thresh),y="kg/year")+
+    theme(legend.title=element_blank())+
+    theme(axis.title=element_text(size=10))+
+    theme(axis.text=element_text(size=13))+
+    theme(plot.title=element_text(size=10,hjust=0.5))+
+    geom_errorbar(LIMITS, width=0.2) +
+    theme(panel.background = element_blank())+ # remove grey background
+    theme(axis.line = element_line(colour = "black")) # add axis lines
+}
+
+p1 = create_bar_plot3(GSI_WRTDS2,GSI_yn,ConcYr_,lim_ConcYr,"Conc.")
+p2 = create_bar_plot3(GSI_WRTDS2,GSI_yn,FluxYr_,lim_FluxYr,"Flux")
+p3 = create_bar_plot3(GSI_WRTDS2,GSI_yn,FNConc_,lim_FNConc,"FN Conc.")
+p4 = create_bar_plot3(GSI_WRTDS2,GSI_yn,FNFlux_,lim_FNFlux,"FN Flux")
+
+
+
+
+grid.arrange(p1,p2,p3,p4,nrow=2,ncol=2)
+
+
+#grid.arrange(p5,p9,p7,p8,nrow=2,ncol=2)
+
+```
+
 
 # Wilcox Tests
 ```{r}
