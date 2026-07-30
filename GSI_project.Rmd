@@ -5955,7 +5955,7 @@ p1
 # Realtime Datasets
 ```{r}
 
-ir_hyd = "C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/Contracts/StRAP4_contracts/Stormwater/Deliverables/Hydrology/Final/"
+dir_hyd = "C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/Contracts/StRAP4_contracts/Stormwater/Deliverables/Hydrology/Final/"
 
 dir_uv1 = paste0(dir_hyd,'discharge_data/whatNWISsites_Summary/')
 dir_uv = paste0(dir_hyd,'discharge_data/data_retrievals/')
@@ -5966,6 +5966,7 @@ Q_real1 <- read.csv(paste0(dir_uv,"uv/01465880_uv.csv"))
 
 uv_site_cat <- read.csv(paste0(dir_sum,"data_summaries_COMID/COMID_summary_tracking.csv"))
 
+flash_dir = "C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/Projects/OASES/Stormwater/Data/"
 
 
 length(unique(Q_real_tbl$site_no)) # 531
@@ -5977,6 +5978,7 @@ length(unique(Q_real_tbl$site_no)) # 531
 # Get List of UV Files
 ```{r}
 library(tidyr)
+library(lubridate)
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 YYYY = 2021
 EEEE = 2025
@@ -6020,7 +6022,7 @@ uv_site_cat2 = unnest(uv_site_cat, cols = c(site_list2))
 names(uv_site_cat2)[which(colnames(uv_site_cat2)=="FEATUREID")] = "COMID"
 
 # Merge on Area
-uv_site_cat3 = merge(uv_site_cat2,COMID_area,by='COMID')
+uv_site_cat3 = merge(uv_site_cat2,COMID_AREASQKM,by='COMID')
 
 
 uv_list = list()
@@ -6042,7 +6044,7 @@ for(i in 1:length(name_IDs)){
   df_15min <- temp_df %>%
     mutate(time_15min = floor_date(dateTime, "15 mins")) %>%
     distinct(time_15min, .keep_all = TRUE) %>%
-    select(-time_15min) # Clean up the temporary column
+    dplyr::select(-time_15min) # Clean up the temporary column
   
   df_15min$YEAR = year(df_15min$dateTime)
   df_15min = df_15min[df_15min$YEAR >= YYYY & df_15min$YEAR <= EEEE,]
@@ -6053,10 +6055,47 @@ for(i in 1:length(name_IDs)){
 # Subsetting for testing
 uv_list = uv_list[1:5]
 
+# Save This for Python usage
+write.csv(uv_list[[3]], file = paste0(flash_dir ,'test_uv_data.csv'), row.names=F)
+
+
+
+```
+
+# hydropeak package
+```{r}
+library(hydropeak)
+library(xts)
+
+realQ = uv_list[[3]]
+
+q_data = uv_list[[3]]
+names(q_data)[which(colnames(q_data)=="X_00060_00000")] = "Q"
+names(q_data)[which(colnames(q_data)=="site_no")] = "ID"
+names(q_data)[which(colnames(q_data)=="dateTime")] = "Time"
+
+q_data$Time = as_datetime(q_data$Time)
+#q_data$Time = as.Date(q_data$Time, format = "%Y-%m-%d %H:%M:%S")
+
+#q_data = q_data[,c('site_no','dateTime','Q')]
+q_data = unique(q_data[,c('ID','Time','Q')])
+
+#q_data2 = xts(q_data, order.by=q_data$Time)
+
+q_data2 <- q_data[!duplicated(q_data[, c("ID", "Time")]), ]
+
+#q_data2 = q_data2[1:200,]
+
+timeIn = Sys.time()
+results <- get_events(q_data2)
+timeOut = Sys.time(); timeOut - timeIn
+
+
 ```
 
 
 
+#---
 # 1.  Flashiness - Realtime - flashiness Index and other metrics 
 * X_00060_00000 = discharge (cfs)
 ```{r}
@@ -6073,7 +6112,7 @@ finish_rows_l = list()
 peak_rows_l = list()
 
 
-for(uv in 1:length(uv_list)){
+#for(uv in 1:length(uv_list)){
   print(paste0(uv," of ",length(uv_list)))
   # Error Handling
   tryCatch({ 
@@ -6131,6 +6170,7 @@ for(i in (window12+1):(nrow(realQ)-window12)) {
 timeOut = Sys.time(); timeOut - timeIn
 # Time difference of 3.578689 secs for 20,000 rows
 # Time difference of 1.491113 mins for 200,000 row
+# Time difference of 20.95839 secs, 88086, rows
 
 # Remove Any Max Values < 1.5* baseflow or threshold
 # timeIn = Sys.time()
@@ -6295,7 +6335,7 @@ if(peak_rows[1]<window12){ # removes first peak row if <12 hrs before beginning
 if(peak_rows[1]<window12){ # removes second peak row if <12 hrs before beginning
   peak_rows = peak_rows[2:length(peak_rows)]
 }
-if(peak_rows[1]<window12){ # removes 4th peak row if <12 hrs before beginning
+if(peak_rows[1]<window12){ # removes third peak row if <12 hrs before beginning
   peak_rows = peak_rows[2:length(peak_rows)]
 }
 if(peak_rows[1]<window12){ # removes second peak row if <12 hrs before beginning
@@ -6360,7 +6400,7 @@ realQ[is.na(realQ)] <- 0 # convert NA to zero
 timeOut = Sys.time(); timeOut - timeIn
 # Time difference of 0.0350368 secs
 
-# 7. ****************************************************
+# 7 old. ****************************************************
 # Code for finding the set of mimimums after the peak
 # 144 rows = 12 hrs, 288 = 24hrs, 576 = 2days, 865=3days
 # !!! This one for max7 and the max5 may also not be necessary
@@ -6381,7 +6421,7 @@ timeOut = Sys.time(); timeOut - timeIn
 
 #View(realQ[2580:3000,])
 
-# 8. ****************************************************
+# 7. ****************************************************
 # code to find the first minimum value after the peak (peak_finish)
 # 1152 = 96 hrs(4days), 864=  72hrs(3days), 576=48hrs(2days)
 # !! May want to choose less than 3 days
@@ -6389,12 +6429,12 @@ timeIn = Sys.time()
 finish_rows=c()
 for (f in 1:length(peak_rows)) { # f is a row number within the peak_rows vector
   # this code was added in b/c sometimes the last peak may be less than 1+ days from the end of the dataset    
-  if((peak_rows[f]+window12*4) > nrow(realQ)){ 
+  if((peak_rows[f]+window12*8) > nrow(realQ)){ 
     tempmin2=min(realQ[peak_rows[f]:nrow(realQ),'Q'])
     # 1152 corresponds 96hrs or 4 days for the potential length of falling limb 
     ###finds the row value in peak_rows, goes 1152 rows before this in column 6 of time array
-    } else tempmin2 = min(realQ[peak_rows[f]:(peak_rows[f]+window12*4),'Q'])
-    g = which(realQ[peak_rows[f]:(peak_rows[f]+window12*4),'Q']==tempmin2) 
+    } else tempmin2 = min(realQ[peak_rows[f]:(peak_rows[f]+window12*8),'Q'])
+    g = which(realQ[peak_rows[f]:(peak_rows[f]+window12*8),'Q']==tempmin2) 
     finish_rows[f] =  peak_rows[f]+min(g)-1
 }
 realQ[finish_rows,'max8'] = realQ[finish_rows,'Q']
@@ -6416,7 +6456,7 @@ if (finish_rows[length(finish_rows)] == nrow(realQ)) {
   peak_rows[length(peak_rows)]=c() # removes the last row
 }
 
-# 9. ****************************************************
+# 8. ****************************************************
 
 ###Finding Threshold for Peakflow value
 ### First find Median/Mean Baseflow
@@ -6470,27 +6510,30 @@ timeOut_chunk = Sys.time(); timeOut_chunk - timeIn_chunk
     peak_rows = NA
   })
   
-flash_uv[[uv]] = realQ
-start_rows_l[[uv]] = start_rows
-finish_rows_l[[uv]] = finish_rows
-peak_rows_l[[uv]] = peak_rows
-}
+# flash_uv[[uv]] = realQ
+# start_rows_l[[uv]] = start_rows
+# finish_rows_l[[uv]] = finish_rows
+# peak_rows_l[[uv]] = peak_rows
+# }
 
 timeOut_chunk = Sys.time(); timeOut_chunk - timeIn_chunk
 # Time difference of 8.305514 hours (minebank at 5 minute intervals)
 # Time difference of 1.744728 hours, 5 sites, at ~20 minutes per site
 
 GSI_data = "C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/Projects/OASES/Stormwater/Data/"
-
-saveRDS(flash_uv, file = paste0(GSI_data,'Urban_GSI_Realtime_Flashiness1.rds'))
-saveRDS(start_rows_l, file = paste0(GSI_data,'Urban_GSI_Realtime_start_rows1.rds'))
-saveRDS(finish_rows_l, file = paste0(GSI_data,'Urban_GSI_Realtime_finish_rows1.rds'))
-saveRDS(peak_rows_l, file = paste0(GSI_data,'Urban_GSI_Realtime_peak_rows1.rds'))
+# 
+# saveRDS(flash_uv, file = paste0(GSI_data,'Urban_GSI_Realtime_Flashiness1.rds'))
+# saveRDS(start_rows_l, file = paste0(GSI_data,'Urban_GSI_Realtime_start_rows1.rds'))
+# saveRDS(finish_rows_l, file = paste0(GSI_data,'Urban_GSI_Realtime_finish_rows1.rds'))
+# saveRDS(peak_rows_l, file = paste0(GSI_data,'Urban_GSI_Realtime_peak_rows1.rds'))
 
 flash_uv1 = flash_uv
 start_rows_l1 = start_rows_l
 finish_rows_l1 = finish_rows_l
 peak_rows_l1 = peak_rows_l
+
+# Time difference of 4.510851 mins for uv site_no 1467200
+
 
 ```
 
