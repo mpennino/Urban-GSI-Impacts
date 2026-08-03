@@ -5962,6 +5962,8 @@ dir_uv = paste0(dir_hyd,'discharge_data/data_retrievals/')
 dir_sum = paste0(dir_hyd,'discharge_data/summaries/')
 
 Q_real_tbl <- read.csv(paste0(dir_uv1,"uv/nwis_discharge_sites_uv_since_20000101.csv"))
+Q_real_tbl1 <- read.csv(paste0(dir_uv1,"uv/nwis_discharge_sites_uv_period_of_record.csv"))
+
 Q_real1 <- read.csv(paste0(dir_uv,"uv/01465880_uv.csv"))
 
 uv_site_cat <- read.csv(paste0(dir_sum,"data_summaries_COMID/COMID_summary_tracking.csv"))
@@ -5970,15 +5972,35 @@ flash_dir = "C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/
 
 
 length(unique(Q_real_tbl$site_no)) # 531
+length(unique(Q_real_tbl1$site_no)) # 602
 
 
 
 ```
 
+# Check uv data periods
+```{r}
+
+Q_real_tbl$start_year = year(as.Date(Q_real_tbl$begin_date,format = "%Y-%m-%d"))
+Q_real_tbl$end_year = year(as.Date(Q_real_tbl$end_date,format = "%Y-%m-%d"))
+
+Q_real_tbl$year_diff = Q_real_tbl$end_year - Q_real_tbl$start_year
+
+nrow(Q_real_tbl[Q_real_tbl$end_year>2010,])
+nrow(Q_real_tbl[Q_real_tbl$year_diff>3,])
+
+
+```
+
+
+
 # Get List of UV Files
 ```{r}
 library(tidyr)
 library(lubridate)
+library(dplyr)
+COMID_AREASQKM = read.csv('C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/Projects/Data/COMID_AREASQKM_CatWs.csv')
+
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 YYYY = 2021
 EEEE = 2025
@@ -6056,7 +6078,7 @@ for(i in 1:length(name_IDs)){
 uv_list = uv_list[1:5]
 
 # Save This for Python usage
-write.csv(uv_list[[3]], file = paste0(flash_dir ,'test_uv_data.csv'), row.names=F)
+#write.csv(uv_list[[3]], file = paste0(flash_dir ,'test_uv_data.csv'), row.names=F)
 
 
 
@@ -6140,7 +6162,7 @@ for (i in nrow(realQ)-1) {
 timeinterval = levels(factor(realQ$timediff))
 
 # All 5 minute intervals
-realQ = realQ[,c('dateTime','Q','YEAR','MONTH')] # remove the extra column
+realQ = realQ[,c('site_no','AreaSqKm','dateTime','Q','YEAR','MONTH')] # remove the extra column
 
 realQ$rownum = seq(1,nrow(realQ),by=1) # adding row numbers
 
