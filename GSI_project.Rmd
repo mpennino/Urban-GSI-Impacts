@@ -6142,10 +6142,15 @@ peak_rows_l = list()
 
   W =realQ$AreaSqKm[1]
 
+  
 dim(realQ)
 
 names(realQ)[which(colnames(realQ)=="X_00060_00000")] = "Q"
-realQ = realQ[,c('dateTime','Q')]
+#realQ = realQ[,c('dateTime','Q')]
+
+# Convert negative Q to zero (because it may mess with median baseflow calculations)
+  #realQ$Q = ifelse(realQ$Q <0,0,realQ$Q)
+  
 
 library(lubridate)
 realQ$dateTime = as_datetime(realQ$dateTime) # converting to right format
@@ -6194,6 +6199,8 @@ timeOut = Sys.time(); timeOut - timeIn
 # Time difference of 1.491113 mins for 200,000 row
 # Time difference of 20.95839 secs, 88086, rows
 
+nrow(realQ[realQ$max1>0,])
+
 # Remove Any Max Values < 1.5* baseflow or threshold
 # timeIn = Sys.time()
 # for(i in 1:(nrow(realQ))) {
@@ -6228,7 +6235,7 @@ for(i in (window12+1):(nrow(realQ)-window12)) {
 timeOut = Sys.time(); timeOut - timeIn
 # Time difference of 5.791817 secs
 
-
+nrow(realQ[realQ$max2>0,])
 
 # 3. ****************************************************
 # code to find the first peak if multiple maximum flows make up peak
@@ -6293,7 +6300,7 @@ peaks$diff = 0
 for (i in 2:(nrow(peaks))){
   peaks$diff[i] = peaks$rownum[i] - peaks$rownum[i-1]
 }
-# if there are two peaks < 72 rows (6 hrs apart) then keep the larger of the two peaks
+# if there are two peaks < 6 hrs apart, then keep the larger of the two peaks
 peaks$max4 = 0
 peaks$max4[1] = peaks$max3[1]
 for (i in 2:(nrow(peaks))){
@@ -6327,7 +6334,24 @@ dim(realQ)
 realQ = realQ[complete.cases(realQ[,c("Q")]),] 
 #View(realQ[12700:12800,])
 
-# 5. ****************************************************
+# 5. **************************************************************************
+# Remove peaks < 3* median monthly overall flow
+
+# Median Monthly Overall Flow
+year_month_overall = 
+    realQ %>% 
+  dplyr::group_by(YEAR,MONTH) %>% 
+  summarize(median_overall_cfs = median(Q))
+
+realQ = merge(realQ,year_month_overall[,c('YEAR','MONTH','median_overall_cfs')],by=c('YEAR','MONTH'),all.x=T)
+for (z in 2:(nrow(realQ)-1)) {
+  #print(z)
+  if (realQ[z,'max4'] > 3*realQ[z,'median_overall_cfs'] ) {
+    realQ[z,'max4'] =  realQ[z,'max4']
+    } else realQ[z,'max4'] = 0
+}
+
+# 6. ****************************************************
 # Code for determining the time and value for the start of the rising limb 
 # by finding the minimum value prior to the peak within a 12 hour window.
 # this code doesn't leave out the extra min values if they exist
@@ -6346,9 +6370,11 @@ realQ = realQ[complete.cases(realQ[,c("Q")]),]
 # timeOut = Sys.time(); timeOut - timeIn
 # Time difference of 0.9759731 secs
 
-# 6. ****************************************************
+# 7. ****************************************************
 # Code for locating the start of peak flow event (the mimimum value within  
 # 12 hours prior to peak event) - this code removes the extra min values
+realQ <- realQ[order(realQ$dateTime), ] # Sort by time/row_number
+
 timeIn = Sys.time()
 peak_rows = which(realQ[,'max4']>0)
 if(peak_rows[1]<window12){ # removes first peak row if <12 hrs before beginning
@@ -6393,6 +6419,7 @@ timeOut = Sys.time(); timeOut - timeIn
 
 # refinding start rows (if above caused any changes)
 timeIn = Sys.time()
+realQ <- realQ[order(realQ$dateTime), ] # Sort by time/row_number
 peak_rows = which(realQ[,'max4']>0)
 if(peak_rows[1]<window12){ # removes first peak row if <12 hrs before beginning
   peak_rows = peak_rows[2:length(peak_rows)]
@@ -6443,20 +6470,21 @@ timeOut = Sys.time(); timeOut - timeIn
 
 #View(realQ[2580:3000,])
 
-# 7. ****************************************************
+# 8. ****************************************************
 # code to find the first minimum value after the peak (peak_finish)
 # 1152 = 96 hrs(4days), 864=  72hrs(3days), 576=48hrs(2days)
-# !! May want to choose less than 3 days
+# !! May want to choose less than 3 days (usinig 1 days or 12 hours * 2)
 timeIn = Sys.time()
+finishwindow = window12*2
 finish_rows=c()
 for (f in 1:length(peak_rows)) { # f is a row number within the peak_rows vector
   # this code was added in b/c sometimes the last peak may be less than 1+ days from the end of the dataset    
-  if((peak_rows[f]+window12*8) > nrow(realQ)){ 
+  if((peak_rows[f]+finishwindow) > nrow(realQ)){ 
     tempmin2=min(realQ[peak_rows[f]:nrow(realQ),'Q'])
     # 1152 corresponds 96hrs or 4 days for the potential length of falling limb 
     ###finds the row value in peak_rows, goes 1152 rows before this in column 6 of time array
-    } else tempmin2 = min(realQ[peak_rows[f]:(peak_rows[f]+window12*8),'Q'])
-    g = which(realQ[peak_rows[f]:(peak_rows[f]+window12*8),'Q']==tempmin2) 
+    } else tempmin2 = min(realQ[peak_rows[f]:(peak_rows[f]+finishwindow),'Q'])
+    g = which(realQ[peak_rows[f]:(peak_rows[f]+finishwindow),'Q']==tempmin2) 
     finish_rows[f] =  peak_rows[f]+min(g)-1
 }
 realQ[finish_rows,'max8'] = realQ[finish_rows,'Q']
@@ -6478,10 +6506,12 @@ if (finish_rows[length(finish_rows)] == nrow(realQ)) {
   peak_rows[length(peak_rows)]=c() # removes the last row
 }
 
-# 8. ****************************************************
+# 9. ****************************************************
 
 ###Finding Threshold for Peakflow value
 ### First find Median/Mean Baseflow
+
+# GOAL: putting 1s in rows associated with hydrograph (high flows)
 
 #realQ = realQ[,1:11]
 realQ$max9 = 0
@@ -6494,8 +6524,8 @@ for (g in 1:nrow(realQ) ) { # Puts 1's in all rows before the first start_row
 }
 
 for (g in 1:nrow(realQ)){  # puts 1s in all rows associated with the hydrograph
-  for (h in 1:length(finish_rows)){
-    if (g <= finish_rows[h] & g >= start_rows[h]) {
+  for (h in 1:length(start_rows)){
+    if (g >= start_rows[h] & g <= finish_rows[h]) {
       realQ[g,'max9'] = 1
       }
   }
@@ -6556,6 +6586,36 @@ peak_rows_l1 = peak_rows_l
 
 # Time difference of 4.510851 mins for uv site_no 1467200
 
+realQ1 = realQ
+peak_rows1 = peak_rows
+start_rows1 = start_rows
+finish_rows1 = finish_rows
+
+```
+
+# Checks
+```{r}
+length(peak_rows)
+
+nrow(realQ[realQ$max9 ==0,])
+
+nrow(realQ[realQ$max9 ==1,])
+
+# See which peak_rows are missing - compared with python code
+py_dir = "C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/Projects/OASES/Stormwater/Data/Python/"
+peak_rows_p = read.csv(paste0(py_dir,'realQ_test_peak_rows1.csv'))
+names(peak_rows_p)[1] = 'rownum'
+
+peak_rows_r = data.frame(rownum = peak_rows1-1)
+
+nrow(peak_rows_p)
+nrow(peak_rows_r)
+nrow(peak_rows_p)-nrow(peak_rows_r)
+
+setdiff(peak_rows_p,peak_rows_r) # gives not matching
+setdiff(peak_rows_r,peak_rows_p) # gives not matching
+
+
 
 ```
 
@@ -6588,10 +6648,14 @@ for(uv in 1:length(flash_uv1)){
 
 #####################################################
 
+# Check number of peak rows
+peak_rows_test = realQ1[realQ1$max4 > 0,]
+nrow(peak_rows_test)
+  
 #### MONTHLY BASEFLOW METRICS
 
 Baseflow=realQ[,c('dateTime','YEAR','MONTH','Q','max10')] # creates an array for only baseflow rows. 
-Baseflow = Baseflow[Baseflow$max10>0,]
+Baseflow = Baseflow[Baseflow$max10!=0,]
 nrow(Baseflow)
 
 
@@ -6605,7 +6669,10 @@ year_month_baseflow =
             median_bf_cmskm2 = ((0.3048^3)/W)*median(Q)) 
 
 # Add median monthly baseflow to realQ dataframe
-realQ = merge(realQ,year_month_baseflow[,c('YEAR','MONTH','median_bf_cfs')],by=c('YEAR','MONTH'))
+realQ = merge(realQ,year_month_baseflow[,c('YEAR','MONTH','median_bf_cfs')],by=c('YEAR','MONTH'),all.x=T)
+
+realQ <- realQ[order(realQ$dateTime), ] # Sort by time/row_number
+realQ[is.na(realQ)] <- 0 # convert NA to zero
 
 # Removing Peakflows if < 5* median baseflow
 # Buffam et al. 2001 - Stormflow defined as increase in baseflow of about 5-fold. 
@@ -6622,6 +6689,7 @@ nrow(realQ[realQ$max4 >0,])
 #been found
 
 timeIn = Sys.time()
+realQ <- realQ[order(realQ$dateTime), ] # Sort by time/row_number
 peak_rows = which(realQ[,'max4']>0)
 start_rows = c()
 for (b in 1:length(peak_rows)) { # b is a row number within the peak_rows vector
@@ -6669,6 +6737,9 @@ realQ[is.na(realQ)] <- 0 # convert NA to zero
 timeOut = Sys.time(); timeOut - timeIn
 # Time difference of 0.2892859 secs
 
+length(start_rows)
+length(peak_rows)
+length(finish_rows)
 
 # realQ_list[[r]] = realQ
 # Baseflow_list[[r]] = Baseflow
@@ -6707,9 +6778,34 @@ saveRDS(peak_rows_l2, file = paste0(GSI_data,'Urban_GSI_Realtime_peak_rows2.rds'
 saveRDS(Baseflow_l, file = paste0(GSI_data,'Urban_GSI_Realtime_Baseflow.rds'))
 saveRDS(year_month_baseflow_l, file = paste0(GSI_data,'Urban_GSI_Realtime_year_month_baseflow.rds'))
 
+realQ2 = realQ
+peak_rows2 = peak_rows
+start_rows2 = start_rows
+finish_rows2 = finish_rows
+
+```
+
+# Checks
+```{r}
+
+# See which peak_rows are missing - compared with python code
+py_dir = "C:/Users/MPennino/OneDrive - Environmental Protection Agency (EPA)/Projects/OASES/Stormwater/Data/Python/"
+peak_rows_p = read.csv(paste0(py_dir,'realQ_test_peak_rows2.csv'))
+names(peak_rows_p)[1] = 'rownum'
+
+peak_rows_r = data.frame(rownum = peak_rows2-1)
+#peak_rows_r = data.frame(rownum = peak_rows2)
+
+dim(peak_rows_r)
+dim(peak_rows_p)
+
+
+setdiff(peak_rows_p,peak_rows_r) # gives not matching
+head(setdiff(peak_rows_r,peak_rows_p)) # gives not matching
 
 
 ```
+
 
 # 3. Fixing for Gaps
 ```{r}
@@ -6760,7 +6856,12 @@ for(uv in 1:length(flash_uv1)){
   finish_rows = finish_rows_l2[[uv]]
   peak_rows = peak_rows_l2[[uv]]
 
-
+  realQ = realQ2
+  start_rows = start_rows2
+  finish_rows = finish_rows2
+  peak_rows = peak_rows2
+  
+  
 realQ$dateTime = as_datetime(realQ$dateTime) # converting to right format
 
 gap_6hr = c()
@@ -6776,7 +6877,7 @@ for (z in 1:(nrow(realQ)-1) ){
 }
 #realQ[,'max11']=c() # clear out this column b/c above was just to get gap_6hr
 
-# Convertying to DataFrames
+# Converting to DataFrames
 gap_6hr = as.data.frame(gap_6hr)
 names(gap_6hr)[1] = 'rownum' 
 gap_6hr$c2 = 0
@@ -6824,12 +6925,12 @@ finish_rows[toDelete2,] = c()
 toDelete3 = peak_rows[,2]>0
 peak_rows[toDelete3,] = c()
 
-# This updates realQ column 8 where the peak rows are located
+# This updates the realQ column where the peak rows are located
 
 nrow(realQ[realQ[,'max4']>0,])
 realQ[,'max4']=0 # clearing out existing peaks
 nrow(realQ[realQ[,'max4']>0,])
-for (z in 1:nrow(peak_rows)){ # refinding peaks based on revised peak_rows
+for (z in 1:nrow(peak_rows)){ # re-finding peaks based on revised peak_rows
   realQ[peak_rows[z,1],'max4'] = realQ[peak_rows[z,1],'Q']
 }
 nrow(realQ[realQ[,'max4']>0,])
@@ -6903,6 +7004,10 @@ saveRDS(peak_rows_l3, file = paste0(GSI_data,'Urban_GSI_Realtime_peak_rows3.rds'
 # write.csv(finish_rows, file = paste0(m_dir,'Projects/Manuscripts/Paper 6 Minebank/Minebank_Realtime_finish_rows_all.cvs'), row.names=F)
 # write.csv(peak_rows, file = paste0(m_dir,'Projects/Manuscripts/Paper 6 Minebank/Minebank_Realtime_peak_rows_all.csv'), row.names=F)
 
+realQ3 = realQ
+peak_rows3 = peak_rows
+start_rows3 = start_rows
+finish_rows3 = finish_rows
 
 ```
 
@@ -6931,21 +7036,22 @@ for(uv in 1:length(flash_uv1)){
   tryCatch({ 
   realQ = flash_uv3[[uv]]
 
+  realQ = realQ3
   
 # Median Monthly Overall Flow
 year_month_overall = 
     realQ %>% 
   dplyr::group_by(YEAR,MONTH) %>% 
   summarize(mean_overall_cfs = mean(Q), 
-            median_overall_cfs = median(Q))
+            median_overall_cfs2 = median(Q))
 
 #freq peak flow events above 3* median monthly flow
 
-realQ = merge(realQ,year_month_overall[,c('YEAR','MONTH','median_overall_cfs')],by=c('YEAR','MONTH'),all.x=T)
+realQ = merge(realQ,year_month_overall[,c('YEAR','MONTH','median_overall_cfs2')],by=c('YEAR','MONTH'),all.x=T)
 realQ$max12 = 0
 for (z in 2:(nrow(realQ)-1)) {
   #print(z)
-  if (realQ[z,'max4'] > 3*realQ[z,'median_overall_cfs'] ) {
+  if (realQ[z,'max4'] > 3*realQ[z,'median_overall_cfs2'] ) {
     realQ[z,'max12'] =  realQ[z,'max4']
     } else realQ[z,'max12'] = 0
 }
@@ -7002,7 +7108,16 @@ saveRDS(year_month_freq_l, file = paste0(GSI_data,'Urban_GSI_Realtime_year_month
 
 ```
 
-# 5. Freq above 3*Median
+# Check
+```{r}
+
+test = realQ[realQ$YEAR == 2023 & realQ$MONTH == 10,]
+
+
+```
+
+
+# 5. Fixing Finish Rows
 ```{r}
 
 timeIn_chunk = Sys.time()
@@ -7040,7 +7155,7 @@ for(uv in 1:length(flash_uv1)){
 
 
 
-# Convertying to DataFrames
+# Converting to DataFrames
 peak_rows = as.data.frame(peak_rows)
 names(peak_rows)[1] = 'rownum' 
 peak_rows$diff_min = 0
@@ -7069,7 +7184,7 @@ peak_rows[,'diff_hr']= (5/60)*peak_rows[,'diff_min'] # diff (in hours) between p
 
 peak_rows$less48 = 0
 for (z in 1:(nrow(peak_rows))){
-  if (peak_rows[z,'diff_hr'] < 48) { # finding number of peak pairs less than 24hrs appart
+  if (peak_rows[z,'diff_hr'] < 48) { # finding number of peak pairs less than 24hrs apart
     peak_rows[z,'less48'] =1
   } else peak_rows[z,'less48'] = 0
 }
@@ -7113,14 +7228,15 @@ for (z in 1:nrow(finish_rows)){
   finish_rows[z,'flow']=realQ[finish_rows[z,1],'Q'] #finding flow value of finish_row
 }
 
-# putting median monthly baseflow value in colume 3
+# putting median monthly baseflow value in column 3
 for (z in 1:nrow(finish_rows)){
   finish_rows[z,'median_bf_cfs'] = realQ[finish_rows[z,1],'median_bf_cfs'] 
 }
 
+# finding finish_row values < 3* median monthly baseflow
 finish_rows$Condition = 0
 for (z in 1:(nrow(finish_rows)-1)) {
-  if(finish_rows[z,'flow'] <= 3*finish_rows[z,'median_bf_cfs']) { # finding finish_row values < 3* median monthly baseflow
+  if(finish_rows[z,'flow'] <= 3*finish_rows[z,'median_bf_cfs']) { 
     finish_rows[z,'Condition']=1
   } else finish_rows[z,'Condition']=0
 }
@@ -7197,9 +7313,9 @@ if(finish_rows_new[nrow(finish_rows_new),1] == nrow(realQ)){
   })
   
 flash_uv5[[uv]] = realQ
-start_rows_l5[[uv]] = start_rows
-finish_rows_l5[[uv]] = finish_rows
-peak_rows_l5[[uv]] = peak_rows
+start_rows_l5[[uv]] = start_rows_new
+finish_rows_l5[[uv]] = finish_rows_new
+peak_rows_l5[[uv]] = peak_rows_new
 
 
 }
@@ -7288,8 +7404,9 @@ library(DescTools)
 for (e in 1:nrow(peak_rows_new)){
   if(start_rows_new[e,1]>0 & finish_rows_new[e,1]>0){
     peak_rows_new[e,'VUH_cf'] = 
-      rowseconds*AUC(x = realQ[start_rows_new[e,1]:finish_rows_new[e,1],6], # column 6 corresponds to "max1" value 
-              y = seq(start_rows_new[e,1],finish_rows_new[e,1],by=1), 
+      # I'm switching X and Y (8/17/2026)
+      rowseconds*AUC(y = realQ[start_rows_new[e,1]:finish_rows_new[e,1],6], # column 6 corresponds to "max1" value 
+              x = seq(start_rows_new[e,1],finish_rows_new[e,1],by=1), 
               method = "trapezoid", na.rm = FALSE) # *X sec/row [rowseconds]
     } else peak_rows_new[e,'VUH_cf']=0
 }
@@ -7370,6 +7487,8 @@ Hydrograph_metrics[,'peakflow_cmskm2'] =
   ((0.3048^3)/W)*Hydrograph_metrics[,'peakflow_cfs'] # Peak flow value (m3/s/km2)
 Hydrograph_metrics = merge(Hydrograph_metrics,Hydro_mets,by=c('rownum','YEAR','MONTH'),all.x=T)
 
+# Remove any rows where peakflow_cfs = 0
+Hydrograph_metrics = Hydrograph_metrics[Hydrograph_metrics$peakflow_cfs >0,]
 
 # Monthly peakflow metrics
 
@@ -7378,8 +7497,7 @@ peakflows = peakflows[peakflows$max4>0,]
 nrow(peakflows)
 names(peakflows)[4] = 'Q_cfs'
 
-# Remove any rows where peakflow_cfs = 0
-Hydrograph_metrics = Hydrograph_metrics[Hydrograph_metrics$peakflow_cfs >0,]
+
 #****************************
 # removing peaks from peakflows based on peak_rows_new & Hydrograph_metrics
 nrow(Hydrograph_metrics) # 43
